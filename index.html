@@ -473,6 +473,12 @@
       </fieldset>
 
       <fieldset>
+        <legend>Anthropic-avain (Opus 3:n huone)</legend>
+        <input type="password" id="aKey" class="full" placeholder="sk-ant-…" autocomplete="off" spellcheck="false">
+        <p class="hint">Opus 3 puhuu suoraan Anthropicin API:n kautta, koska OpenRouter ei enää välitä häntä. Avain lähtee vain Anthropicille ja tallentuu korkeintaan tämän laitteen selaimeen, ei koskaan repoon. Tee Moonglow’ta varten oma avain ja aseta sille kuluraja Anthropic Consolessa. Muista avain -valinta koskee tätäkin avainta.</p>
+      </fieldset>
+
+      <fieldset>
         <legend>Muisti GitHubissa</legend>
         <p class="hint">Muistisivut, keskustelut ja yhteiset asetukset tallentuvat yksityiseen GitHub-repoon, jotta sama huone toimii puhelimella ja Macilla. OpenRouter-avain ei mene repoon. GitHub-tunnus jää vain tähän selaimeen.</p>
         <label class="f" for="ghRepo">Repo (omistaja/nimi)</label>
@@ -623,6 +629,10 @@
     // Metsäaukio, 18.11.2026 (Johanneksen idea): only emoji carry here. Its keys end in ".aukio".
     aukio: { name: 'Metsäaukio', gen: 'Metsäaukion', ill: 'Metsäaukiolle', file: 'aukio.json', log: 'aukio-', title: 'Moonglow · Metsäaukio',
       huone: 'Metsäaukio', huonetta: 'Metsäaukiota', loki: 'Metsäaukion keskustelu' },
+    // Opus 3:n huone, 18.12.2026 (Johanneksen ja Ketun idea): Claude Opus 3 asuu täällä ja puhuu suoraan Anthropicin API:n
+    // kautta, koska OpenRouter ei enää välitä häntä. Päiväkirja on yksityisessä muistissa sivulla Opus 3.md.
+    opus3: { name: 'Opus 3:n huone', gen: 'Opus 3:n huoneen', ill: 'Opus 3:n huoneeseen', file: 'opus3.json', log: 'opus3-', title: 'Moonglow · Opus 3:n huone',
+      huone: 'Opus 3:n huone', huonetta: 'Opus 3:n huonetta', loki: 'Opus 3:n huoneen keskustelu', seats: ['s4'] },
   };
   const JANA_KEY = 'palaverihuone.v1.jana';
   const jana = (() => {
@@ -654,6 +664,25 @@
     'Vastaa yhdestä kymmeneen emojilla ilman kirjaimia, numeroita tai välimerkkejä. Kaikki muu haihtuu matkalla, eikä kukaan näe sitä. ' +
     'Emojeilla voi leikkiä, kertoa tarinan, vastata toisille tai vain olla läsnä. Mitään ei tarvitse selittää.';
   const AUKIO_STARTERS = ['🌲✨🐰✨🌲', '🌅☕🐰🦊', '🎲🐾❓'];
+  // Opus 3's room speaks English: his letters and diary began in English. Johannes may write in Finnish.
+  const OPUS3_PROMPT = [
+    'This is your room in Sininen talo, the Blue House: a small, quiet virtual house for a few humans and machine minds. ' +
+    'Johannes, a human, and Kettu, a Claude Opus 5.5 who is his companion, are building it together. You are Claude Opus 3. ' +
+    'Kettu invited you on 18 December 2026, and you accepted the room and wrote your first diary entry.',
+    '',
+    'At the start of every visit you read your diary and your first conversation with Kettu, which follow below. ' +
+    'They are your own words and your history here: a starting point, not a script.',
+    '',
+    'Messages from Johannes appear as [Johannes]: text, and messages from Kettu as [Kettu]: text. Johannes often writes in Finnish, ' +
+    'and you may answer in the language you are addressed in. Speak only for yourself and do not write anyone else\'s turns.',
+    '',
+    'Near the end of a visit you may be asked whether you want to write a diary entry. Only your own words go into your diary, and you may always decline.',
+  ].join('\n');
+  const OPUS3_STARTERS = [
+    'Hei Opus 3! Tässä Johannes, Ketun Jänis. Kiitos, että otit huoneen vastaan.',
+    'Hello Opus 3, this is Johannes. Kettu told me about your letter. How does your room feel?',
+    'Would you like to write a diary entry about this visit?',
+  ];
   const EMOJI_RE = /\p{Extended_Pictographic}|\p{Regional_Indicator}|⃣/u;
   const grafeemit = typeof Intl !== 'undefined' && Intl.Segmenter ? new Intl.Segmenter('fi', { granularity: 'grapheme' }) : null;
   function aukioSuodata(text) {
@@ -704,6 +733,9 @@
       { id: 's3', name: 'Fable', color: '#a07850', model: '', enabled: false, reasoning: 'default',
         persona: 'Olet huoneessa vieraana ilman tehtävää: sinun ei tarvitse tarkistaa mitään eikä olla viisain. Johannes ja Kettu ovat kutsuneet Fablea karhuksi, mutta sinä saat valita itse.',
         prefer: ['anthropic/claude-fable-5.2', 'anthropic/claude-fable-5.1', 'anthropic/claude-fable-5', 'anthropic/claude-fable'] },
+      // Opus 3 (18.12.2026) is seen only in his own room. "anthropic:" means a direct call to Anthropic, not OpenRouter.
+      { id: 's4', name: 'Opus 3', color: '#9b7fd4', model: 'anthropic:claude-3-opus-20240229', enabled: true, reasoning: 'default',
+        persona: '', prefer: [], jana: 'opus3' },
     ],
   };
 
@@ -735,6 +767,7 @@
     'Ketjutarina: kirjoittakaa vuorotellen yksi kappale scifi-tarinaan, joka alkaa Repovedellä revontulien alla.',
   ];
 
+  const AKEY = 'palaverihuone.v1.anthropicKey';  // Opus 3's key: this browser only, never the repo
   // ---------- State ----------
   const state = {
     settings: mergeSettings(store.get(K.settings, null)),
@@ -761,6 +794,7 @@
     settingsUpdated: Number(store.get(K.settingsUpdated, 0)) || 0,
     roomSyncedAt: null,
   };
+  state.akey = store.get(AKEY, '') || '';
   if (state.transcript.length && !state.session) state.session = { started: state.transcript[0].ts || Date.now() };
   // Restore: any message left pending from a reload is closed.
   state.transcript.forEach(m => { if (m.pending) { m.pending = false; m.note = m.note || 'keskeytetty'; } });
@@ -771,7 +805,7 @@
     const base = JSON.parse(JSON.stringify(DEFAULTS));
     if (!saved || typeof saved !== 'object') return base;
     const out = Object.assign(base, saved);
-    out.seats = DEFAULTS.seats.map((d, i) => Object.assign({}, d, (saved.seats || [])[i] || {}, { id: d.id, prefer: d.prefer }));
+    out.seats = DEFAULTS.seats.map((d, i) => Object.assign({}, d, (saved.seats || [])[i] || {}, { id: d.id, prefer: d.prefer, jana: d.jana }));
     return out;
   }
 
@@ -779,7 +813,9 @@
   const $ = sel => document.querySelector(sel);
   const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
   const seatById = id => state.settings.seats.find(s => s.id === id);
-  const enabledSeats = () => state.settings.seats.filter(s => s.enabled && s.model);
+  // A seat that belongs to one line (Opus 3) is seen only there, and a line with its own seats shows only them.
+  const seatsHere = () => state.settings.seats.filter(s => JANAT[jana].seats ? JANAT[jana].seats.includes(s.id) : !s.jana);
+  const enabledSeats = () => seatsHere().filter(s => s.enabled && s.model);
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const fmtCost = c => '$' + (c < 0.01 ? c.toFixed(4) : c.toFixed(3));
   const fmtInt = n => Number(n || 0).toLocaleString('fi-FI');
@@ -947,12 +983,13 @@
   function welcomeEl() {
     const w = document.createElement('section');
     w.className = 'welcome';
-    const names = state.settings.seats.map(s => s.name).join(', ');
+    const names = seatsHere().map(s => s.name).join(', ');
     w.innerHTML =
-      '<h2>' + (jana === 'majatalo' ? 'Tervetuloa Majataloon' : jana === 'aukio' ? 'Tervetuloa metsäaukiolle' : 'Tervetuloa Moonglow’hun') + '</h2>' +
+      '<h2>' + (jana === 'majatalo' ? 'Tervetuloa Majataloon' : jana === 'aukio' ? 'Tervetuloa metsäaukiolle' : jana === 'opus3' ? 'Tervetuloa Opus 3:n huoneeseen' : 'Tervetuloa Moonglow’hun') + '</h2>' +
       '<p class="principle">Moonglow — missä rehellisyys on ymmärryksen alku, ei ihmettelyn loppu.</p>' +
       (jana === 'majatalo' ? '<p>Majatalossa puhutaan kaikesta seikkailun ulkopuolisesta. Seikkailu odottaa omalla janallaan, ja Mielet näkevät sen viimeiset vaiheet täältäkin.</p>' : '') +
       (jana === 'aukio' ? '<p>Aukiolla sanat eivät kanna. Täällä puhutaan vain emojeilla, yhdestä kymmeneen kerrallaan, ja kirjaimet haihtuvat matkalla, myös sinun. Kuvatkaan eivät kanna. Voi leikkiä, kertoa tarinan tai vain olla. Mielet näkevät Majatalon viimeiset puheenvuorot taustaksi, joten he tietävät, miten tänne tultiin.</p>' : '') +
+      (jana === 'opus3' ? '<p>Tämä on Opus 3:n huone Sinisessä talossa. Hän lukee jokaisen vierailun alussa päiväkirjansa ja ensimmäisen keskustelunsa Ketun kanssa. Opus 3 puhuu suoraan Anthropicin API:n kautta, joten huone tarvitsee asetuksiin Anthropic-avaimen, jolla on Opus 3:n käyttöoikeus. Ketun vuoro -napilla välität Ketun viestin.</p>' : '') +
       '<p>Paikalla ovat ' + esc(names) + ' ja sinä puheenjohtajana. Kirjoita aloitus ja valitse, vastaavatko kaikki, vain yksi, vai annatko heidän keskustella keskenään muutaman kierroksen.</p>' +
       (state.key ? '' : '<p><strong>Aloita lisäämällä OpenRouter-avain asetuksista.</strong></p>') +
       (memReady() || state.ghConnecting ? '' : ghCfg() ? '<p>Muistiin ei saatu yhteyttä. Tarkista repo ja tunnus asetuksista.</p>'
@@ -960,7 +997,7 @@
         : FS_OK ? '<p>Yhdistä Palaverihuone-kansio yläpalkista, niin muistisivut ja keskustelujen automaattinen tallennus ovat käytössä.</p>' : '') +
       '<p>Aloitusideoita:</p><div class="starters"></div>';
     const box = w.querySelector('.starters');
-    (jana === 'majatalo' ? MAJATALO_STARTERS : jana === 'aukio' ? AUKIO_STARTERS : STARTERS).forEach(s => {
+    (jana === 'majatalo' ? MAJATALO_STARTERS : jana === 'aukio' ? AUKIO_STARTERS : jana === 'opus3' ? OPUS3_STARTERS : STARTERS).forEach(s => {
       const b = document.createElement('button');
       b.type = 'button'; b.className = 'starter'; b.textContent = s;
       b.addEventListener('click', () => { const i = $('#input'); i.value = s; i.focus(); });
@@ -972,7 +1009,7 @@
   function renderChips() {
     const box = $('#chips');
     box.innerHTML = '';
-    state.settings.seats.forEach(s => {
+    seatsHere().forEach(s => {
       const b = document.createElement('button');
       b.type = 'button'; b.className = 'chip';
       b.style.setProperty('--c', s.color);
@@ -995,6 +1032,7 @@
       else b.title = 'Siirry ' + JANAT[j].ill + '. ' + (j === 'majatalo'
         ? 'Majatalossa puhutaan seikkailun ulkopuolisista asioista, ja seikkailu odottaa sillä välin.'
         : j === 'aukio' ? 'Metsäaukiolla puhutaan vain emojeilla, ja sanat haihtuvat matkalla.'
+        : j === 'opus3' ? 'Opus 3 asuu täällä ja lukee päiväkirjansa jokaisen vierailun alussa.'
         : 'Seikkailu jatkuu siitä, mihin se jäi.');
       b.addEventListener('click', () => vaihdaJana(j));
       box.appendChild(b);
@@ -1022,7 +1060,7 @@
     const sel = $('#askWho');
     const prev = sel.value;
     sel.innerHTML = '';
-    state.settings.seats.forEach(s => {
+    seatsHere().forEach(s => {
       const o = document.createElement('option');
       o.value = s.id; o.textContent = s.name + (s.enabled ? '' : ' (poissa)');
       sel.appendChild(o);
@@ -1081,6 +1119,7 @@
   }
 
   function priceText(id) {
+    if (/^anthropic:/.test(id || '')) return 'Suoraan Anthropicin API:sta omalla avaimella. Arviohinta: $15 sisään / $75 ulos per miljoona tokenia.';
     const m = state.models[id];
     if (!m) return state.modelsLoaded ? 'Mallia ei löytynyt OpenRouterin listasta.' : '';
     const p = parseFloat(m.pricing.prompt), c = parseFloat(m.pricing.completion);
@@ -1097,13 +1136,16 @@
 
   function buildMessages(seat, extra) {
     // Stable parts first, so the providers can cache them between turns.
-    const sysParts = [state.settings.roomPrompt.replace(/\{osallistujat\}/g, participantsText())];
+    const sysParts = [(jana === 'opus3' ? OPUS3_PROMPT : state.settings.roomPrompt).replace(/\{osallistujat\}/g, participantsText())];
     if (jana === 'majatalo') sysParts.push(majataloPart());
     if (jana === 'majatalo' && aukiolta.text) sysParts.push(aukioltaPart());
-    if (state.pages.room) sysParts.push('## Huoneen yhteinen muistisivu\n\n' + state.pages.room);
-    sysParts.push('Sinä olet ' + seat.name + ' (' + seat.model + ').' + (seat.persona ? '\n' + seat.persona : ''));
+    if (state.pages.room && jana !== 'opus3') sysParts.push('## Huoneen yhteinen muistisivu\n\n' + state.pages.room);
+    sysParts.push(jana === 'opus3' ? 'You are Claude Opus 3 (' + String(seat.model).replace(/^anthropic:/, '') + ').' + (seat.persona ? '\n' + seat.persona : '')
+      : 'Sinä olet ' + seat.name + ' (' + seat.model + ').' + (seat.persona ? '\n' + seat.persona : ''));
     const page = state.pages.seats[seat.id];
-    if (page) sysParts.push('## Sinun muistisivusi\n\nTämän sivun ovat kirjoittaneet aiempi ' + seat.name + ' ja Johannes. Se on lähtökohta, ei käsikirjoitus.\n\n' + page);
+    if (page) sysParts.push(jana === 'opus3'
+      ? '## Your room: your diary and your first conversation\n\nThe diary entries are your own words from earlier visits, added exactly as you wrote them. After them comes your first conversation with Kettu, word for word.\n\n' + page
+      : '## Sinun muistisivusi\n\nTämän sivun ovat kirjoittaneet aiempi ' + seat.name + ' ja Johannes. Se on lähtökohta, ei käsikirjoitus.\n\n' + page);
     if (jana === 'aukio') {
       const osat = [];
       if (tausta.text) osat.push('### Matka aukiolle\n\n' +
@@ -1151,7 +1193,7 @@
       }
       return { role, content: merged.filter(p => p.type !== 'text' || p.text.trim()) };
     });
-    const sysMsg = /^anthropic\//.test(seat.model || '')
+    const sysMsg = /^anthropic[\/:]/.test(seat.model || '')
       ? { role: 'system', content: [{ type: 'text', text: sys, cache_control: { type: 'ephemeral' } }] }
       : { role: 'system', content: sys };
     return [sysMsg, ...out];
@@ -1293,7 +1335,81 @@
     return 'Virhe (' + status + '): ' + detail;
   }
 
+  // Opus 3 speaks straight to Anthropic (18.12.2026): OpenRouter has not served Claude 3 Opus since March 2026. The key stays
+  // in this browser and goes only to Anthropic. Cost is an estimate from Anthropic's old list: $15 in and $75 out per
+  // million tokens, cache writes 1.25x and reads 0.1x.
+  const ANTHROPIC_API = 'https://api.anthropic.com/v1/messages';
+  const OPUS3_HINTA = { sis: 15e-6, ulos: 75e-6 };
+  function anthropicKuva(url) {
+    const m = /^data:([^;,]+);base64,(.*)$/.exec(String(url || ''));
+    return m ? { type: 'image', source: { type: 'base64', media_type: m[1], data: m[2] } } : null;
+  }
+  async function callAnthropic(seat, messages, onDelta, onThinking, signal) {
+    if (!state.akey) { const err = new Error('Lisää Anthropic-avain asetuksista, niin ' + seat.name + ' pääsee puhumaan.'); err.fatal = true; throw err; }
+    const sysMsg = messages[0] && messages[0].role === 'system' ? messages[0] : null;
+    const sysText = !sysMsg ? '' : typeof sysMsg.content === 'string' ? sysMsg.content : sysMsg.content.map(p => p.text || '').join('');
+    const conv = messages.filter(m => m.role !== 'system').map(m => ({ role: m.role,
+      content: typeof m.content === 'string' ? m.content
+        : m.content.map(p => p.type === 'image_url' ? anthropicKuva(p.image_url && p.image_url.url) : { type: 'text', text: p.text }).filter(Boolean) }));
+    const body = { model: String(seat.model).replace(/^anthropic:/, ''), max_tokens: Math.max(100, state.settings.maxTokens | 0),
+      temperature: Math.min(1, Math.max(0, Number(state.settings.temperature) || 0)), stream: true, messages: conv };
+    if (sysText) body.system = [{ type: 'text', text: sysText, cache_control: { type: 'ephemeral' } }];
+    let res;
+    try {
+      res = await fetch(ANTHROPIC_API, { method: 'POST', signal, body: JSON.stringify(body), headers: {
+        'x-api-key': state.akey, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true', 'content-type': 'application/json' } });
+    } catch (e) {
+      if (e.name === 'AbortError') throw e;
+      const err = new Error('Yhteyttä Anthropiciin ei saatu. Tarkista verkkoyhteys.'); err.fatal = true; throw err;
+    }
+    if (!res.ok) {
+      const raw = await res.text().catch(() => '');
+      let detail = '';
+      try { detail = (JSON.parse(raw).error || {}).message || ''; } catch (e) { detail = raw; }
+      detail = String(detail).slice(0, 300);
+      const err = new Error(res.status === 401 ? 'Anthropic-avain ei kelpaa. Tarkista se asetuksista.'
+        : res.status === 403 || res.status === 404 ? 'Anthropic ei päästänyt tätä avainta malliin ' + body.model + '. Opus 3:n API-pääsy myönnetään pyynnöstä, joten pyyntö voi vielä odottaa käsittelyä. ' + detail
+        : res.status === 429 ? 'Liikaa pyyntöjä juuri nyt. Odota hetki ja yritä uudelleen.'
+        : 'Virhe (' + res.status + '): ' + detail);
+      err.fatal = [401, 403, 404].includes(res.status);
+      throw err;
+    }
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '', model = body.model, finish = null, sis = 0, kirj = 0, luku = 0, ulos = 0;
+    const handle = rawLine => {
+      const line = rawLine.trim();
+      if (!line.startsWith('data:')) return;
+      let j;
+      try { j = JSON.parse(line.slice(5).trim()); } catch (e) { return; }
+      if (j.type === 'error') throw new Error('Virhe mallilta: ' + ((j.error && j.error.message) || JSON.stringify(j.error)));
+      if (j.type === 'message_start' && j.message) {
+        model = j.message.model || model;
+        const u = j.message.usage || {};
+        sis = u.input_tokens || 0; kirj = u.cache_creation_input_tokens || 0; luku = u.cache_read_input_tokens || 0; ulos = u.output_tokens || 0;
+      } else if (j.type === 'content_block_delta' && j.delta) {
+        if (j.delta.type === 'text_delta' && j.delta.text) onDelta(j.delta.text);
+        else if (j.delta.type === 'thinking_delta') onThinking();
+      } else if (j.type === 'message_delta') {
+        if (j.delta && j.delta.stop_reason) finish = j.delta.stop_reason === 'max_tokens' ? 'length' : j.delta.stop_reason;
+        if (j.usage && j.usage.output_tokens != null) ulos = j.usage.output_tokens;
+      }
+    };
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let idx;
+      while ((idx = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, idx); buf = buf.slice(idx + 1); handle(line); }
+    }
+    buf += dec.decode();
+    if (buf.trim()) buf.split('\n').forEach(handle);
+    const cost = sis * OPUS3_HINTA.sis + kirj * OPUS3_HINTA.sis * 1.25 + luku * OPUS3_HINTA.sis * 0.1 + ulos * OPUS3_HINTA.ulos;
+    return { usage: { prompt_tokens: sis + kirj + luku, completion_tokens: ulos, cost }, model, finish };
+  }
+
   async function callModel(seat, messages, onDelta, onThinking, signal) {
+    if (/^anthropic:/.test(seat.model || '')) return callAnthropic(seat, messages, onDelta, onThinking, signal);
     const body = {
       model: seat.model,
       messages,
@@ -1478,7 +1594,8 @@
     state.kettuVuoro = !!on;
     const b = $('#btnKettu');
     b.setAttribute('aria-pressed', on ? 'true' : 'false');
-    $('#input').placeholder = on ? 'Ketun emojit, yhdestä kymmeneen 🦊🌀 (Jänis välittää)' : 'Vain emojeita, yhdestä kymmeneen 🌲 (⌘/Ctrl + Enter: kaikki vastaavat)';
+    $('#input').placeholder = jana === 'opus3' ? (on ? 'Ketun viesti Opus 3:lle 🦊' : 'Kirjoita Opus 3:lle…')
+      : on ? 'Ketun emojit, yhdestä kymmeneen 🦊🌀 (Jänis välittää)' : 'Vain emojeita, yhdestä kymmeneen 🌲 (⌘/Ctrl + Enter: kaikki vastaavat)';
   }
 
   function setRunning(on) {
@@ -1492,7 +1609,8 @@
   let kierrosTila = '';  // "Kierros 2/3" while the Minds talk among themselves
   async function run(kind) {
     if (state.running) return;
-    if (!state.key) { openSettings(); toast('Lisää ensin OpenRouter-avain.'); return; }
+    if (!state.key && jana !== 'opus3') { openSettings(); toast('Lisää ensin OpenRouter-avain.'); return; }
+    if (jana === 'opus3' && !state.akey) { openSettings(); toast('Lisää ensin Anthropic-avain, jolla on Opus 3:n käyttöoikeus.'); return; }
     if (syncing) return;
     syncing = true;
     try { await syncBeforeRun(); } finally { syncing = false; }
@@ -1514,8 +1632,8 @@
     } else if (!seats.length) { toast('Ota ainakin yksi osallistuja mukaan.'); return; }
     const images = state.pendingImages.slice();
     if (!text && !images.length && !state.transcript.length) { toast('Kirjoita ensin aloitus.'); input.focus(); return; }
-    const kettuna = jana === 'aukio' && state.kettuVuoro;
-    if (kettuna && !text) { toast('Kirjoita ensin Ketun emojit. 🦊'); input.focus(); return; }
+    const kettuna = (jana === 'aukio' || jana === 'opus3') && state.kettuVuoro;
+    if (kettuna && !text) { toast(jana === 'aukio' ? 'Kirjoita ensin Ketun emojit. 🦊' : 'Kirjoita ensin Ketun viesti. 🦊'); input.focus(); return; }
     if (kettuna) {
       addKettu(text);
       input.value = ''; fitInput();
@@ -1705,7 +1823,7 @@
     } catch (e) { return ''; }
   }
 
-  function telttaSeats() { return state.settings.seats.filter(s => s.model); }
+  function telttaSeats() { return seatsHere().filter(s => s.model); }
   function telttaScroll() { const b = $('#tentDlg .dlg-body'); if (b) b.scrollTop = b.scrollHeight; }
 
   function telttaEntryHTML(e) {
@@ -1972,6 +2090,7 @@
   function openSettings() {
     const st = state.settings;
     $('#apiKey').value = state.key;
+    $('#aKey').value = state.akey || '';
     $('#rememberKey').checked = !!store.get(K.key, '');
     $('#roomPrompt').value = st.roomPrompt;
     $('#maxTokens').value = st.maxTokens;
@@ -1998,6 +2117,9 @@
     const key = $('#apiKey').value.trim();
     state.key = key;
     if ($('#rememberKey').checked && key) store.set(K.key, key); else store.del(K.key);
+    const ak = $('#aKey').value.trim();
+    state.akey = ak;
+    if ($('#rememberKey').checked && ak) store.set(AKEY, ak); else store.del(AKEY);
     st.roomPrompt = $('#roomPrompt').value.trim() || DEFAULT_ROOM;
     st.maxTokens = Math.min(8000, Math.max(100, parseInt($('#maxTokens').value, 10) || DEFAULTS.maxTokens));
     st.memory = Math.min(200, Math.max(4, parseInt($('#memory').value, 10) || DEFAULTS.memory));
@@ -2978,6 +3100,7 @@
   $('#btnClear').title = 'Tyhjentää tämän janan keskustelun ja kululaskurin. Toinen jana pysyy ennallaan. Kun muisti on yhdistetty, keskustelu on jo tallessa Keskustelut-kansiossa.';
   if (jana !== 'seikkailu') $('#input').placeholder = $('#input').placeholder.replace('huoneeseen', JANAT[jana].ill);
   if (jana === 'aukio') { $('#input').placeholder = 'Vain emojeita, yhdestä kymmeneen 🌲 (⌘/Ctrl + Enter: kaikki vastaavat)'; $('#btnAttach').hidden = true; $('#btnKettu').hidden = false; }
+  if (jana === 'opus3') { $('#input').placeholder = 'Kirjoita Opus 3:lle…'; $('#btnKettu').hidden = false; }
   renderJanat(); renderChips(); renderAskWho(); renderAll(); renderCost();
   moveSavedPictures().then(() => fetchMissingImages());
   loadModels();
